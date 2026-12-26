@@ -326,9 +326,6 @@ npm start       # starts Node server serving the built frontend
 │       └── components/
 │           ├── GraphView.jsx  # ReactFlow graph with custom nodes
 │           └── ChatPanel.jsx  # WebSocket chat UI
-│   ├── chat.md
-│   ├── researchnddebug.md
-│   └── deploy.md
 └── package.json               # Root build + start scripts
 ```
 
