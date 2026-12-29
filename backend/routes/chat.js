@@ -6,7 +6,8 @@ const Groq = require("groq-sdk");
 const { findBrokenOrders, traceGraph } = require("./node");
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-const MODEL = "llama-3.3-70b-versatile";
+// Reasoning model: max_tokens also has to cover its thinking, so keep limits roomy.
+const MODEL = "openai/gpt-oss-120b";
 
 // ─── DYNAMIC SCHEMA LOADER ────────────────────────────────
 let schemaContext = null;
@@ -56,6 +57,7 @@ JOIN HINTS (derived from matching column values across tables):
 - LTRIM(sales_order_items.sales_order_item, '0') = LTRIM(outbound_delivery_items.reference_sd_doc_item, '0')
 - outbound_delivery_items.delivery_document = billing_document_items.reference_sd_document  (billing items reference the DELIVERY, never the sales order)
 - LTRIM(outbound_delivery_items.delivery_document_item, '0') = LTRIM(billing_document_items.reference_sd_doc_item, '0')
+- NEVER join outbound_delivery_items.reference_sd_document to billing_document_items.reference_sd_document: the first holds a sales order number, the second holds a delivery number
 - Item numbers may have leading zeros in some tables ("000010" vs "10"): always compare them with LTRIM(x, '0')
 - billing_document_headers.accounting_document = journal_entries.accounting_document
 - billing_document_headers.accounting_document = payments.accounting_document
@@ -90,7 +92,8 @@ Reply with nothing else.`
       },
       { role: "user", content: message }
     ],
-    max_tokens: 20,
+    max_tokens: 500,
+    reasoning_effort: "low",
   });
 
   const text = response.choices[0]?.message?.content?.trim().toUpperCase() || "BLOCKED";
@@ -138,12 +141,23 @@ ${schemaContext}`;
   const response = await groq.chat.completions.create({
     model: MODEL,
     messages,
-    max_tokens: 600,
+    max_tokens: 1200,
+    reasoning_effort: "low",
   });
 
   let sql = response.choices[0]?.message?.content?.trim() || "";
   sql = sql.replace(/```sql/gi, "").replace(/```/g, "").trim();
   return sql;
+}
+
+// The LLM sometimes joins reference_sd_document to itself across deliveries and
+// billing. That runs fine but gives wrong answers, so reject it and let it retry.
+const WRONG_JOIN = /reference_sd_document"?\s*(?:,\s*'0'\s*\))?\s*=\s*(?:LTRIM\(\s*)?(?:"?\w+"?\.)?"?reference_sd_document\b|USING\s*\([^)]*\breference_sd_document\b/i;
+
+function checkJoins(sql) {
+  if (WRONG_JOIN.test(sql)) {
+    throw new Error("Wrong join: never compare reference_sd_document with reference_sd_document. Use outbound_delivery_items.delivery_document = billing_document_items.reference_sd_document, and LTRIM(outbound_delivery_items.delivery_document_item, '0') = LTRIM(billing_document_items.reference_sd_doc_item, '0')");
+  }
 }
 
 // ─── EXTRACT NODE IDS FROM QUERY RESULTS ─────────────────
@@ -193,7 +207,8 @@ Results (${rows.length} rows): ${JSON.stringify(rows.slice(0, 30), null, 2)}
 Summarize the key insight in 2-3 sentences. Do NOT list all rows — the table is shown above. If results are empty, say no matching data was found.`
       }
     ],
-    max_tokens: 512,
+    max_tokens: 1000,
+    reasoning_effort: "low",
     stream: true,
   });
 
@@ -316,6 +331,7 @@ async function handleChat(message, history = [], ws) {
       ws.send(JSON.stringify({ type: "sql", message: sql }));
       try {
         ws.send(JSON.stringify({ type: "status", message: "Running query..." }));
+        checkJoins(sql);
         const result = await db.queryReadOnly(sql);
         rows = result.rows;
         break;

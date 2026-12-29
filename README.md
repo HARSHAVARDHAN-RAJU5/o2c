@@ -52,7 +52,7 @@ Most enterprise data lives in isolation — orders here, invoices there, payment
           │               │                │
           ▼               ▼                ▼
    graph_nodes.json  PostgreSQL DB     Groq LLM API
-   graph_edges.json  (19 tables)    (llama-3.3-70b)
+   graph_edges.json  (19 tables)    (gpt-oss-120b)
 ```
 
 ### Why This Stack?
@@ -63,8 +63,8 @@ The dataset is fundamentally relational — billing items join to sales order it
 **Pre-computed JSON Graph**
 The graph (`graph_nodes.json`, `graph_edges.json`) is generated once by `ingest.py` and loaded into memory at startup. This means graph traversal (tracing flows, finding broken orders) is instant — no graph DB round-trips needed at the scale of this dataset.
 
-**Groq (llama-3.3-70b)**
-Chosen for its free tier with generous rate limits and the fastest inference of any free provider (~200 tokens/sec). The llama-3.3-70b model has strong SQL generation capability and follows schema-injection prompts reliably.
+**Groq (gpt-oss-120b)**
+Chosen for its free tier and fast inference. The free tier allows 8,000 tokens per minute, which is roughly one or two SQL questions a minute. The model can still pick a wrong join, so `chat.js` rejects the known wrong delivery-to-billing join and asks it to retry.
 
 **WebSockets over REST for Chat**
 Streaming token-by-token responses require a persistent connection. WebSockets also allow the server to push multiple message types (status updates, SQL previews, table data, node highlights) without the client polling.
