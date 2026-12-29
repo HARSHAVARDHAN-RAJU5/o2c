@@ -92,7 +92,7 @@ customers.customer
   → sales_order_headers.sold_to_party
   → sales_order_items.sales_order
   → outbound_delivery_items.reference_sd_document + reference_sd_doc_item
-  → billing_document_items.reference_sd_document + reference_sd_doc_item
+  → outbound_delivery_items.delivery_document = billing_document_items.reference_sd_document
   → billing_document_headers.accounting_document
   → journal_entries.accounting_document
   → payments.invoice_reference
@@ -176,13 +176,13 @@ The system prompt for SQL generation includes:
 
 ### Broken Flow Detection
 
-Rather than a SQL query, broken orders are detected by walking the in-memory graph 2 levels deep from each SalesOrder node:
+Rather than a SQL query, broken orders are detected by walking the in-memory graph 3 levels deep from each SalesOrder node:
 
 ```
-SalesOrder → [depth 1 neighbors] → [depth 2 neighbors]
+SalesOrder → SalesOrderItem → Delivery → BillingDoc
 ```
 
-If no `Delivery` or `BillingDoc` node is reachable within 2 hops, the order is flagged with a descriptive issue label.
+If no `Delivery` or `BillingDoc` node is reachable within 3 hops, the order is flagged with a descriptive issue label.
 
 ### Graph Trace
 
@@ -213,7 +213,7 @@ Implementation uses the LLM itself (fast, flexible) rather than a keyword list (
 | Streaming responses | ✅ | Groq streaming API, chunk-by-chunk WebSocket |
 | Conversation memory | ✅ | Last 10 turns per session |
 | Graph node highlighting | ✅ | Query results → yellow; broken flows → red |
-| Broken flow detection | ✅ | In-memory graph scan, 2-level DFS |
+| Broken flow detection | ✅ | In-memory graph scan, 3 hops |
 | Graph trace | ✅ | Depth-limited DFS from any node |
 | Node click → chat suggestion | ✅ | Context-aware query suggestions |
 | SQL query visibility | ✅ | Collapsible block in chat |

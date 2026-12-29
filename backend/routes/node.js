@@ -71,9 +71,16 @@ function traceGraph(startId, maxDepth = 4) {
 
     const neighbors = adjacency[id] || [];
     neighbors.forEach((neighbor) => {
-      // Don't traverse back up to Customer from Payment — it would explode
+      // Include Customer and Product nodes but don't walk through them: they are
+      // shared by many orders. (If the trace starts at one, dfs expands it.)
       const neighborNode = nodeMap[neighbor.id];
-      if (neighborNode?.data?.entity === "Customer" && depth > 0) return;
+      if (["Customer", "Product"].includes(neighborNode?.data?.entity)) {
+        if (!visited.has(neighbor.id) && depth < maxDepth) {
+          visited.add(neighbor.id);
+          result.push(neighborNode);
+        }
+        return;
+      }
       dfs(neighbor.id, depth + 1);
     });
   }
@@ -85,14 +92,14 @@ function traceGraph(startId, maxDepth = 4) {
 // ─── BROKEN FLOW DETECTION ────────────────────────────────
 // BUG FIX: Original checked direct neighbors only for Delivery and BillingDoc.
 // But in the graph, SalesOrder connects to SalesOrderItem, not directly to
-// Delivery or BillingDoc. We must walk 2 levels deep.
+// Delivery or BillingDoc. Deliveries are 2 hops away and invoices are 3.
 function findBrokenOrders() {
   const broken = [];
 
   allNodes.forEach((node) => {
     if (node.data.entity !== "SalesOrder") return;
 
-    // Walk depth-2 neighbors: SO → SOItem → {Delivery, BillingDoc}
+    // Walk 3 hops: SO → SOItem → Delivery → BillingDoc
     const depth1 = (adjacency[node.id] || []).map(n => nodeMap[n.id]).filter(Boolean);
     let hasDelivery = false;
     let hasBilling  = false;
@@ -104,8 +111,14 @@ function findBrokenOrders() {
       // depth 2
       const depth2 = (adjacency[d1.id] || []).map(n => nodeMap[n.id]).filter(Boolean);
       depth2.forEach((d2) => {
-        if (d2.data.entity === "Delivery")   hasDelivery = true;
         if (d2.data.entity === "BillingDoc") hasBilling  = true;
+        if (d2.data.entity === "Delivery") {
+          hasDelivery = true;
+          // depth 3: invoices hang off the delivery
+          if ((adjacency[d2.id] || []).some(n => nodeMap[n.id]?.data.entity === "BillingDoc")) {
+            hasBilling = true;
+          }
+        }
       });
     });
 

@@ -585,17 +585,12 @@ def build_graph(cur):
         }})
 
     # ── Billing → Delivery edges ───────────────────────────
-    # FIX: billing items reference sales order docs, not delivery docs directly.
-    # We join via outbound_delivery_items to get the actual delivery document.
+    # billing_document_items.reference_sd_document is the delivery number,
+    # so the edge comes straight from this table (no join needed).
     cur.execute("""
-        SELECT DISTINCT
-            bdi.billing_document,
-            odi.delivery_document
-        FROM billing_document_items bdi
-        JOIN outbound_delivery_items odi
-          ON odi.reference_sd_document = bdi.reference_sd_document
-         AND odi.reference_sd_doc_item  = bdi.reference_sd_doc_item
-        WHERE bdi.reference_sd_document IS NOT NULL
+        SELECT DISTINCT billing_document, reference_sd_document
+        FROM billing_document_items
+        WHERE reference_sd_document IS NOT NULL
     """)
     for row in cur.fetchall():
         edges.append({

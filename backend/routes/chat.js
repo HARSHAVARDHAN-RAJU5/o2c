@@ -50,12 +50,13 @@ JOIN HINTS (derived from matching column values across tables):
 - customers.customer = sales_order_headers.sold_to_party  (customer identifier)
 - customers.customer = billing_document_headers.sold_to_party
 - sales_order_headers.sales_order = sales_order_items.sales_order
-- sales_order_items.sales_order = billing_document_items.reference_sd_document
-- sales_order_items.sales_order_item = billing_document_items.reference_sd_doc_item
 - billing_document_headers.billing_document = billing_document_items.billing_document
 - outbound_delivery_headers.delivery_document = outbound_delivery_items.delivery_document
 - sales_order_items.sales_order = outbound_delivery_items.reference_sd_document
-- sales_order_items.sales_order_item = outbound_delivery_items.reference_sd_doc_item
+- LTRIM(sales_order_items.sales_order_item, '0') = LTRIM(outbound_delivery_items.reference_sd_doc_item, '0')
+- outbound_delivery_items.delivery_document = billing_document_items.reference_sd_document  (billing items reference the DELIVERY, never the sales order)
+- LTRIM(outbound_delivery_items.delivery_document_item, '0') = LTRIM(billing_document_items.reference_sd_doc_item, '0')
+- Item numbers may have leading zeros in some tables ("000010" vs "10"): always compare them with LTRIM(x, '0')
 - billing_document_headers.accounting_document = journal_entries.accounting_document
 - billing_document_headers.accounting_document = payments.accounting_document
 - payments.invoice_reference = billing_document_headers.billing_document
@@ -268,9 +269,11 @@ async function handleChat(message, history = [], ws) {
       }
 
       const ids = data.map(x => x.id);
+      const missingBilling = data.filter(d => d.issue === 'Missing Billing').length;
+      const noDelivery = data.length - missingBilling; // "Missing Delivery" + "No Delivery & No Billing"
       ws.send(JSON.stringify({ type: "broken", ids }));
       ws.send(JSON.stringify({ type: "table", rows: data }));
-      ws.send(JSON.stringify({ type: "chunk", message: `Found ${data.length} sales orders with incomplete flows. ${data.filter(d => d.issue === 'Missing Delivery').length} are missing a delivery and ${data.filter(d => d.issue === 'Missing Billing').length} are missing a billing document. They are highlighted in red on the graph.` }));
+      ws.send(JSON.stringify({ type: "chunk", message: `Found ${data.length} sales orders with incomplete flows. ${noDelivery} have no delivery and ${missingBilling} were delivered but are missing a billing document. They are highlighted in red on the graph.` }));
       ws.send(JSON.stringify({ type: "done" }));
       return;
     }
@@ -313,7 +316,7 @@ async function handleChat(message, history = [], ws) {
       ws.send(JSON.stringify({ type: "sql", message: sql }));
       try {
         ws.send(JSON.stringify({ type: "status", message: "Running query..." }));
-        const result = await db.query(sql);
+        const result = await db.queryReadOnly(sql);
         rows = result.rows;
         break;
       } catch (sqlErr) {
