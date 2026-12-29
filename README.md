@@ -182,11 +182,11 @@ Rather than a SQL query, broken orders are detected by walking the in-memory gra
 SalesOrder → SalesOrderItem → Delivery → BillingDoc
 ```
 
-If no `Delivery` or `BillingDoc` node is reachable within 3 hops, the order is flagged with a descriptive issue label.
+If no `Delivery` or `BillingDoc` node is reachable within 3 hops, the order is flagged with a descriptive issue label. The check looks at whether an invoice document exists, not whether it was later cancelled.
 
 ### Graph Trace
 
-Depth-limited DFS (default depth 4) from any starting node, skipping Customer nodes on the way back to prevent traversing the entire customer subgraph from a Payment node.
+Depth-limited DFS (default depth 4) from any starting node. Customer and Product nodes are shown but not walked through, because many orders share them (unless the trace starts at one).
 
 ---
 
